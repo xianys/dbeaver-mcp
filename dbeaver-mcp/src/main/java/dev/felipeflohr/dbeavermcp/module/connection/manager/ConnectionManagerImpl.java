@@ -2,6 +2,7 @@ package dev.felipeflohr.dbeavermcp.module.connection.manager;
 
 import dev.felipeflohr.dbeavermcp.exception.DBeaverMCPValidationException;
 import dev.felipeflohr.dbeavermcp.module.connection.datasource.DBeaverMCPDatasource;
+import dev.felipeflohr.dbeavermcp.module.connection.datasource.GaussDbJdbcDriver;
 import dev.felipeflohr.dbeavermcp.module.connection.enumeration.DatabaseType;
 import dev.felipeflohr.dbeaverconfig.data.auth.DBeaverAuthConnectionData;
 import dev.felipeflohr.dbeaverconfig.data.auth.DBeaverAuthSSHTunnel;
@@ -19,7 +20,7 @@ import org.jspecify.annotations.NullMarked;
 import org.springframework.stereotype.Service;
 
 import javax.sql.DataSource;
-import java.util.Arrays;
+import java.sql.Driver;
 import java.util.Map;
 import java.util.Optional;
 
@@ -32,49 +33,58 @@ class ConnectionManagerImpl implements ConnectionManager {
     private final DBeaverCipherService dBeaverCipherService;
     private final SSHTunnelManager sshTunnelManager;
 
+    private final GaussDbJdbcDriver gaussDbJdbcDriver;
+
     @Override
     public DataSource getDataSourceFromConnectionName(String connectionName) throws DBeaverMCPValidationException {
-        String connectionIdentifier = getIdentifierFromConnectionName(connectionName);
-        Map<String, DBeaverAuthConnectionData> connectionsAuth = dBeaverCipherService.getConnectionsAuthentication();
-        DBeaverAuthConnectionData authData = connectionsAuth.get(connectionIdentifier);
-        if (authData == null) throw new DBeaverMCPValidationException("Authentication data not found for connection %s.".formatted(connectionName));
+        var entry = getConnection(connectionName);
+        DBeaverConnection connection = entry.getValue();
+        DatabaseType databaseType = getDatabaseType(connection);
+        String jdbcUrl = connection.getConfiguration().getUrl();
 
-        DBeaverConnection connectionData = dBeaverDataSourceService.getDataSources().getConnections().get(connectionIdentifier);
-        String provider = connectionData.getProvider();
-        String jdbcUrl = connectionData.getConfiguration().getUrl();
+        if (databaseType == DatabaseType.SQLITE) {
+            return createDataSource(databaseType, jdbcUrl, "", "");
+        }
+
+        DBeaverAuthConnectionData authData = dBeaverCipherService.getConnectionsAuthentication().get(entry.getKey());
+        if (authData == null || authData.getConnection() == null) {
+            throw new DBeaverMCPValidationException("Authentication data not found for connection %s.".formatted(connectionName));
+        }
         String username = authData.getConnection().getUser();
         String password = Optional.ofNullable(authData.getConnection().getPassword()).orElse("");
-        jdbcUrl = applySSHTunnelIfNeeded(connectionIdentifier, connectionData, authData, jdbcUrl);
-
-        Optional<DatabaseType> databaseType = DatabaseType.fromProvider(provider);
-        if (databaseType.isEmpty()) throw new DBeaverMCPValidationException("Database type not found for connection %s.".formatted(connectionName));
-        try {
-            return new DBeaverMCPDatasource(databaseType.get().getDriverClassName(), jdbcUrl, username, password);
-        } catch (ClassNotFoundException e) {
-            throw new DBeaverMCPValidationException("Driver class not found for connection %s.".formatted(connectionName));
-        }
+        jdbcUrl = applySSHTunnelIfNeeded(entry.getKey(), connection, authData, jdbcUrl);
+        return createDataSource(databaseType, jdbcUrl, username, password);
     }
 
     @Override
     public DatabaseType getDatabaseTypeFromConnectionName(String connectionName) throws DBeaverMCPValidationException {
-        String connectionIdentifier = getIdentifierFromConnectionName(connectionName);
-        String provider = dBeaverDataSourceService.getDataSources().getConnections().get(connectionIdentifier).getProvider();
-        Optional<DatabaseType> databaseTypeOpt = Arrays.stream(DatabaseType.values())
-                .filter(d -> d.getProvider().equals(provider))
-                .findFirst();
-        if (databaseTypeOpt.isEmpty()) throw new DBeaverMCPValidationException("Database type not found for provider %s.".formatted(provider));
-        return databaseTypeOpt.get();
+        return getDatabaseType(getConnection(connectionName).getValue());
     }
 
+    private DatabaseType getDatabaseType(DBeaverConnection connection) throws DBeaverMCPValidationException {
+        String provider = connection.getProvider();
+        return DatabaseType.fromProvider(provider).orElseThrow(
+                () -> new DBeaverMCPValidationException("Database type not found for provider %s.".formatted(provider)));
+    }
 
-    private String getIdentifierFromConnectionName(String connectionName) throws DBeaverMCPValidationException {
+    private Map.Entry<String, DBeaverConnection> getConnection(String connectionName) throws DBeaverMCPValidationException {
         DBeaverDataSources dataSources = dBeaverDataSourceService.getDataSources();
-        Optional<String> connectionIdentifierOpt = dataSources.getConnections().entrySet().stream()
-                .filter(e -> e.getValue().getName().equals(connectionName))
-                .map(Map.Entry::getKey)
-                .findFirst();
-        if (connectionIdentifierOpt.isEmpty()) throw new DBeaverMCPValidationException("Connection name not found for %s.".formatted(connectionName));
-        return connectionIdentifierOpt.get();
+        return dataSources.getConnections().entrySet().stream()
+                .filter(entry -> entry.getValue().getName().equals(connectionName))
+                .findFirst()
+                .orElseThrow(() -> new DBeaverMCPValidationException("Connection name not found for %s.".formatted(connectionName)));
+    }
+
+    private DataSource createDataSource(DatabaseType type, String url, String username, String password)
+            throws DBeaverMCPValidationException {
+        try {
+            Class<? extends Driver> driver = type == DatabaseType.GAUSSDB
+                    ? gaussDbJdbcDriver.getDriverClass()
+                    : Class.forName(type.getDriverClassName()).asSubclass(Driver.class);
+            return new DBeaverMCPDatasource(type, driver, url, username, password);
+        } catch (ClassNotFoundException e) {
+            throw new DBeaverMCPValidationException("JDBC driver unavailable for %s.".formatted(type.getProvider()), e);
+        }
     }
 
     private String applySSHTunnelIfNeeded(
@@ -105,7 +115,7 @@ class ConnectionManagerImpl implements ConnectionManager {
         );
 
         String newJdbcUrl = JdbcUrlUtils.rewriteJdbcUrlHostAndPort(jdbcUrl, "localhost", localPort);
-        log.info("Applied SSH tunnel to connection \"{}\". Previous JDBC URL: {} | Current JDBC URL: {}", connectionId, jdbcUrl, newJdbcUrl);
+        log.info("Applied SSH tunnel to connection \"{}\".", connectionId);
         return newJdbcUrl;
     }
 }

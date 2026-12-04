@@ -1,5 +1,6 @@
 package dev.felipeflohr.dbeavermcp.module.dbeaver.service;
 
+import dev.felipeflohr.dbeavermcp.module.system.enumerator.OS;
 import dev.felipeflohr.dbeavermcp.module.system.service.SystemService;
 import dev.felipeflohr.dbeavermcp.util.StringUtils;
 import lombok.RequiredArgsConstructor;
@@ -7,6 +8,7 @@ import org.jspecify.annotations.NullMarked;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 @NullMarked
@@ -38,9 +40,14 @@ class DBeaverFilesServiceImpl implements DBeaverFilesService {
     private Path getDefaultDBeaverDir() {
         Path base = switch (systemService.getOS()) {
             case WINDOWS -> Path.of(System.getenv("APPDATA"));
-            case MAC -> Path.of(System.getProperty("user.home"), "Library", "DBeaverData");
+            case MAC -> Path.of(System.getProperty("user.home"), "Library");
             case LINUX -> Path.of(System.getProperty("user.home"), ".local", "share");
         };
-        return base.resolve(DBEAVER_RELATIVE_PATH);
+        Path directory = base.resolve(DBEAVER_RELATIVE_PATH);
+        if (systemService.getOS() == OS.MAC && !Files.isRegularFile(directory.resolve("data-sources.json"))) {
+            Path legacyDirectory = base.resolve("DBeaverData").resolve(DBEAVER_RELATIVE_PATH);
+            if (Files.isRegularFile(legacyDirectory.resolve("data-sources.json"))) return legacyDirectory;
+        }
+        return directory;
     }
 }

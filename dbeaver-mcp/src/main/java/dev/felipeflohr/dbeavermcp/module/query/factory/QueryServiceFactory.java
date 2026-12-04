@@ -1,6 +1,7 @@
 package dev.felipeflohr.dbeavermcp.module.query.factory;
 
 import dev.felipeflohr.dbeavermcp.exception.DBeaverMCPValidationException;
+import dev.felipeflohr.dbeavermcp.module.connection.enumeration.DatabaseType;
 import dev.felipeflohr.dbeavermcp.module.connection.manager.ConnectionManager;
 import dev.felipeflohr.dbeaverconfig.data.datasource.DBeaverConnectionConfigurationHandlers;
 import dev.felipeflohr.dbeaverconfig.data.datasource.DBeaverConnectionConfigurationSSHTunnelHandler;
@@ -25,6 +26,7 @@ public class QueryServiceFactory {
     private final QueryService postgresQueryServiceImpl;
     private final QueryService oracleQueryServiceImpl;
     private final QueryService firebirdQueryServiceImpl;
+    private final QueryService extendedQueryServiceImpl;
     private final ConnectionManager connectionManager;
     private final DBeaverDataSourceService dBeaverDataSourceService;
 
@@ -33,14 +35,17 @@ public class QueryServiceFactory {
             case POSTGRES -> postgresQueryServiceImpl;
             case ORACLE -> oracleQueryServiceImpl;
             case FIREBIRD -> firebirdQueryServiceImpl;
+            case MYSQL, SQLITE, DAMENG, GAUSSDB -> extendedQueryServiceImpl;
         };
     }
 
     public List<AvailableConnectionDTO> getAllAvailableConnections() throws DBeaverMCPValidationException {
         return dBeaverDataSourceService.getDataSources().getConnections().entrySet().stream()
+                .filter(e -> DatabaseType.fromProvider(e.getValue().getProvider()).isPresent())
                 .filter(e -> {
                     DBeaverConnectionConfigurationSSHTunnelProperties sshProperties = Optional.ofNullable(e.getValue().getConfiguration().getHandlers())
                             .map(DBeaverConnectionConfigurationHandlers::getSshTunnel)
+                            .filter(DBeaverConnectionConfigurationSSHTunnelHandler::isEnabled)
                             .map(DBeaverConnectionConfigurationSSHTunnelHandler::getProperties)
                             .orElse(null);
                     if (sshProperties == null) return true;
@@ -55,6 +60,7 @@ public class QueryServiceFactory {
                     Integer sshPort = null;
                     DBeaverConnectionConfigurationSSHTunnelHandler sshTunnelHandler = Optional.ofNullable(e.getValue().getConfiguration().getHandlers())
                             .map(DBeaverConnectionConfigurationHandlers::getSshTunnel)
+                            .filter(DBeaverConnectionConfigurationSSHTunnelHandler::isEnabled)
                             .orElse(null);
                     if (sshTunnelHandler != null) {
                         sshHost = sshTunnelHandler.getProperties().getHost();

@@ -24,6 +24,10 @@ repositories {
     mavenLocal()
     maven {
         url = uri('https://maven.pkg.github.com/FelipeFlohr/dbeaver-config')
+        content {
+            includeModule('dev.felipeflohr', 'dbeaver-config-api')
+            includeModule('dev.felipeflohr', 'dbeaver-config-core')
+        }
         credentials {
             username = System.getenv('GITHUB_ACTOR') ?: findProperty('gpr.user')
             password = System.getenv('GITHUB_TOKEN') ?: findProperty('gpr.token')
@@ -37,17 +41,30 @@ ext {
     set('dbeaverConfigVersion', "1.0.0")
 }
 
+def dbeaverConfigJarDir = providers.gradleProperty('dbeaverConfigJarDir')
+
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     implementation 'org.springframework.ai:spring-ai-starter-mcp-server-webmvc'
-    implementation "dev.felipeflohr:dbeaver-config-api:${property('dbeaverConfigVersion')}"
-    implementation "dev.felipeflohr:dbeaver-config-core:${property('dbeaverConfigVersion')}"
+    if (dbeaverConfigJarDir.isPresent()) {
+        def configJars = ['api', 'core'].collect { module ->
+            file("${dbeaverConfigJarDir.get()}/dbeaver-config-${module}-${property('dbeaverConfigVersion')}.jar")
+        }
+        implementation files(configJars)
+    } else {
+        implementation "dev.felipeflohr:dbeaver-config-api:${property('dbeaverConfigVersion')}"
+        implementation "dev.felipeflohr:dbeaver-config-core:${property('dbeaverConfigVersion')}"
+    }
     implementation 'com.github.mwiede:jsch:2.27.7'
     implementation 'com.github.javaparser:javaparser-core:3.28.0'
     implementation 'com.github.javaparser:javaparser-symbol-solver-core:3.28.0'
     compileOnly 'org.projectlombok:lombok'
     implementation 'com.oracle.database.jdbc:ojdbc11'
+    implementation 'com.github.jsqlparser:jsqlparser:5.3'
+    implementation 'org.xerial:sqlite-jdbc:3.54.1.0'
+    runtimeOnly 'com.mysql:mysql-connector-j'
+    runtimeOnly 'com.dameng:DmJdbcDriver18:8.1.3.62'
     runtimeOnly 'org.postgresql:postgresql'
     runtimeOnly 'org.firebirdsql.jdbc:jaybird:5.0.4.java11'
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'

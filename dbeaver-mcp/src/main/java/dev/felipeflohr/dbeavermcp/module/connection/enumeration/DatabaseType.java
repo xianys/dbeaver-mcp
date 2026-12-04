@@ -13,7 +13,11 @@ import java.util.Optional;
 public enum DatabaseType {
     POSTGRES("postgresql", "org.postgresql.Driver"),
     ORACLE("oracle", "oracle.jdbc.OracleDriver"),
-    FIREBIRD("jaybird", "org.firebirdsql.jdbc.FBDriver");
+    FIREBIRD("jaybird", "org.firebirdsql.jdbc.FBDriver"),
+    MYSQL("mysql", "com.mysql.cj.jdbc.Driver"),
+    SQLITE("sqlite", "org.sqlite.JDBC"),
+    DAMENG("dameng", "dm.jdbc.driver.DmDriver"),
+    GAUSSDB("gaussdb", "org.postgresql.Driver");
 
     private final String provider;
     private final String driverClassName;
