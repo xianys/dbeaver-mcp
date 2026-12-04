@@ -4,6 +4,12 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that 
 
 Built with Spring Boot and Spring AI. Communicates via STDIO.
 
+## 项目简介
+
+DBeaver MCP 读取本机 DBeaver 中已配置的数据库连接，让 Codex、Claude Code 和 Gemini CLI 等 AI 工具列出连接并执行只读 SQL 查询。服务通过标准输入输出（STDIO）通信。
+
+支持 PostgreSQL、Oracle、Firebird、MySQL、SQLite、达梦和 GaussDB。运行需要 Java 25。使用 GaussDB 时，还需指定华为 JDBC 驱动 `gsjdbc4.jar` 的路径。macOS 上的 Codex 接入步骤见 [安装说明](#codex-on-macos)。
+
 ## Supported Databases
 
 | Database   | Compatibility | Driver         |
